@@ -32,11 +32,8 @@ class PlaceorderMaillabel extends Mailable
     public function build()
     {
         /* return $this->view('view.name'); */
-        $from_name = "Root IT Support";
-        $from_email = "phearong666@gmail.com";
         $subject = "Root IT Support: Thank you for purchasing";
-        return $this->from($from_email, $from_name)
-            ->view('emails.order')
+        return $this->view('emails.order')
             ->subject($subject);
     }
 }

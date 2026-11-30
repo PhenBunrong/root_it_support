@@ -27,7 +27,7 @@ class CreateUsersTable extends Migration
             $table->string('state')->nullable();
             $table->string('country')->nullable();
             $table->string('pincode')->nullable();
-            $table->text('avatar')->nullable()->default('avatar.png');
+            $table->string('avatar')->nullable()->default('avatar.png');
             $table->string('role_as')->nullable();
             $table->tinyInteger('isban')->default('0');
             $table->rememberToken();

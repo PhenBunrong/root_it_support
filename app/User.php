@@ -62,7 +62,7 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     public function getAvatar(){
-        return 'https://www.gravatar.com/avatar/HASH' . md5($this->email);
+        return 'https://www.gravatar.com/avatar/' . md5(strtolower(trim((string) $this->email)));
     }
 
     public function isUserOnline()

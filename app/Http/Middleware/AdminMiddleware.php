@@ -18,14 +18,10 @@ class AdminMiddleware
      */
     public function handle($request, Closure $next)
     {
-        if(Auth::check() && Auth::user()->role_as == 'admin' || Auth::user()->role_as == 'user')
+        if (Auth::check() && in_array(Auth::user()->role_as, ['admin', 'user'], true))
         {
-            if (Auth::check())
-            {
-                $expiresAt = Carbon::now()->addMinutes(2);
-                Cache::put('user-is-online' . Auth::user()->id, true, $expiresAt);
-                // Cache::put('user-is-online' . Auth::user()->id, true);
-            }
+            $expiresAt = Carbon::now()->addMinutes(2);
+            Cache::put('user-is-online' . Auth::id(), true, $expiresAt);
             return $next($request);
         }
         else

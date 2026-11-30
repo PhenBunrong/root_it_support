@@ -24,8 +24,8 @@ class CheckController extends Controller
 {
     public function index()
     {
-        $cookie_data = stripslashes(Cookie::get('shopping_cart'));
-        $cart_data = json_decode($cookie_data, true);
+        $cookie_data = Cookie::get('shopping_cart');
+        $cart_data = is_string($cookie_data) ? json_decode($cookie_data, true) : [];
 
         return view('frontEnd.checkout.check')->with('cart_data',$cart_data);
     }
@@ -54,15 +54,15 @@ class CheckController extends Controller
 
     private function insert_orderitem($last_order_id)
     {
-        $cookie_data = stripslashes(Cookie::get('shopping_cart'));
-        $cart_data = json_decode($cookie_data, true);
-        $item_in_cart = $cart_data;
+        $cookie_data = Cookie::get('shopping_cart');
+        $cart_data = is_string($cookie_data) ? json_decode($cookie_data, true) : [];
+        $item_in_cart = is_array($cart_data) ? $cart_data : [];
 
         $total="0";
 
         foreach($item_in_cart as $itemdata)
         {
-            $products = Product::find($itemdata['item_id']);
+            $products = Product::where('status', 1)->findOrFail($itemdata['item_id']);
             $price_value = $products->spl_price;
             /* $total = $total + ($itemdata["item_quantity"] * $price_value); */
             $tax_amt = $products->tax_amt;
@@ -73,7 +73,7 @@ class CheckController extends Controller
                 'order_id'=>$last_order_id,
                 'product_id'=>$itemdata['item_id'],
                 'price'=> $price_value,
-                'tax_amt'=> $tax_amt,
+                'tax_amt'=> $tax_amt ?: 0,
                 'qty'=>$itemdata['item_quantity'],
             ]);
         }
@@ -91,15 +91,15 @@ class CheckController extends Controller
             'state' => $request->input('state'),
             'country' => $request->input('country'),
             'pincode'=> $request->input('pincode'),
-            'email'=> $request->input('email'),
+            'email'=> Auth::user()->email,
             'trackingno' => $trackingno,
         ];
 
-        $cookie_data = stripslashes(Cookie::get('shopping_cart'));
-        $items_in_cart = json_decode($cookie_data, true);
+        $cookie_data = Cookie::get('shopping_cart');
+        $items_in_cart = is_string($cookie_data) ? json_decode($cookie_data, true) : [];
 
         $to_customer_email = [
-            $request->input('email'),'phearong666@gmail.com' /* Auth::user()->email; */
+            Auth::user()->email,
         ];
         Mail::to($to_customer_email)->send(new PlaceorderMaillabel($order_data, $items_in_cart));
     }
@@ -204,7 +204,7 @@ class CheckController extends Controller
     //         }
 
     //         $stripetoken = $request->input('stripeToken');
-    //         $STRIPE_SECRET = "sk_test_51IcCfaG9uEnhLHqd4Mvl9AVJOg6ptVa81RBOUMvWhcBgRkZSH255dS7iVcoiJ5bPHrA44rj4D3oeZkrBt5IvaiBd00LDBGBXjD";
+    //         $STRIPE_SECRET = config('services.stripe.secret');
     //         Stripe::setApiKey($STRIPE_SECRET);
     //         \Stripe\Charge::create([
     //             'amount' => 1 * 100,
@@ -257,6 +257,7 @@ class CheckController extends Controller
 
     public function checkcoupon(Request $request)
     {
+        $request->validate(['coupon_code' => 'required|string|max:100']);
         $couponcode = $request->input('coupon_code');
         Session::forget('CouponAmount');
         Session::forget('CouponCode');
@@ -267,14 +268,20 @@ class CheckController extends Controller
         if(Coupons::where('coupon_code',$couponcode)->exists())
         {
             $coupon = Coupons::where('coupon_code', $couponcode)->first();
-            if($coupon->start_datetime <= Carbon::today()->format('Y-m-d') && Carbon::today()->format('Y-m-d') <= $coupon->end_datetime)
+            if($coupon->status && $coupon->start_datetime <= Carbon::today()->format('Y-m-d') && Carbon::today()->format('Y-m-d') <= $coupon->end_datetime)
             {
                 $totalprice = "0";
-                $cookie_data = stripslashes(Cookie::get('shopping_cart'));
-                $cart_data = json_decode($cookie_data, true);
+                $cookie_data = Cookie::get('shopping_cart');
+                $cart_data = is_string($cookie_data) ? json_decode($cookie_data, true) : [];
+                if (!is_array($cart_data) || count($cart_data) === 0) {
+                    return response()->json(['status' => 'Your cart is empty', 'error_status' => 'error'], 422);
+                }
                 foreach($cart_data as $itemdata)
                 {
-                    $products = Product::find($itemdata['item_id']);
+                    $products = Product::where('status', 1)->find($itemdata['item_id']);
+                    if (!$products || !isset($itemdata['item_quantity']) || !is_numeric($itemdata['item_quantity']) || $itemdata['item_quantity'] < 1 || $itemdata['item_quantity'] > 99) {
+                        return response()->json(['status' => 'Cart contains an unavailable item', 'error_status' => 'error'], 422);
+                    }
                     $prod_price = $products->spl_price;
 
                     //$prod_price_with_tax = ($prod_price * $products->tax_amt)/100; //Tax, Vat, GST
@@ -285,20 +292,21 @@ class CheckController extends Controller
                 // Coupon Type (Checking Percentage Or Amount)
                 if($coupon->coupon_type == "1") //1=Percentage
                 {
-                    $discount_price = ($totalprice / 100) * $coupon->coupon_price;
+                    $discount_price = ($totalprice / 100) * min(100, max(0, (float) $coupon->coupon_price));
                 }
                 elseif($coupon->coupon_type == "2") //2=Amount
                 {
-                    $discount_price = $coupon->coupon_price;
+                    $discount_price = min($totalprice, max(0, (float) $coupon->coupon_price));
+                } else {
+                    return response()->json(['status' => 'Coupon is invalid', 'error_status' => 'error'], 422);
                 }
 
                 $grand_total = $totalprice - $discount_price;
                 
-                return response()->json(['discount_price' => $discount_price,'grand_total_price' => $grand_total ]);
-                
                 Session::put('CouponDiscount',$discount_price);
                 Session::put('CouponAmount',$grand_total);
-                Session::put('CouponCode',$couponcode['coupon_code']);
+                Session::put('CouponCode',$couponcode);
+                return response()->json(['discount_price' => $discount_price,'grand_total_price' => $grand_total ]);
                 
             }
             else
@@ -325,10 +333,42 @@ class CheckController extends Controller
 
     public function placeOrders(Request $request)
     {
-        Session::forget('CouponDiscount');
-        Session::forget('CouponAmount');
-        Session::forget('CouponCode');
-        $data = $request->all();
+        $data = $request->validate([
+            'payment_mode' => 'required|in:Cash On Delivery,Stripe,Paypal',
+            'first_name' => 'required|string|max:255', 'last_name' => 'required|string|max:255',
+            'phone' => 'required|string|max:32', 'address1' => 'required|string|max:255',
+            'city' => 'required|string|max:255', 'state' => 'required|string|max:255',
+            'country' => 'required|string|max:255', 'pincode' => 'nullable|string|max:32',
+        ]);
+        $rawCart = Cookie::get('shopping_cart');
+        $cart = is_string($rawCart) ? json_decode($rawCart, true) : [];
+        if (!is_array($cart) || count($cart) === 0 || count($cart) > 20) return redirect()->route('cart')->withErrors(['cart' => 'Your cart is empty or invalid.']);
+        $total = 0;
+        foreach ($cart as $item) {
+            if (!isset($item['item_id'], $item['item_quantity']) || !is_numeric($item['item_quantity']) || (int) $item['item_quantity'] < 1 || (int) $item['item_quantity'] > 99) return redirect()->route('cart')->withErrors(['cart' => 'Your cart contains invalid quantities.']);
+            $product = Product::where('status', 1)->find($item['item_id']);
+            if (!$product) return redirect()->route('cart')->withErrors(['cart' => 'A product in your cart is no longer available.']);
+            if ((int) $item['item_quantity'] > (int) $product->qty) return redirect()->route('cart')->withErrors(['cart' => 'A product in your cart does not have enough stock.']);
+            $total += (float) $product->spl_price * (int) $item['item_quantity'];
+        }
+        $discount = 0;
+        $couponCode = Session::get('CouponCode');
+        if (is_string($couponCode) && $couponCode !== '') {
+            $coupon = Coupons::where('coupon_code', $couponCode)->first();
+            $today = Carbon::today()->format('Y-m-d');
+            if ($coupon && $coupon->status && $coupon->start_datetime <= $today && $coupon->end_datetime >= $today) {
+                if ($coupon->coupon_type == '1') {
+                    $discount = $total * (min(100, max(0, (float) $coupon->coupon_price)) / 100);
+                } elseif ($coupon->coupon_type == '2') {
+                    $discount = min($total, max(0, (float) $coupon->coupon_price));
+                }
+            } else {
+                Session::forget(['CouponDiscount', 'CouponAmount', 'CouponCode']);
+                $couponCode = null;
+            }
+        }
+        $discount = min($total, $discount);
+        $grandTotal = max(0, $total - $discount);
         
         if($request->isMethod('post')){
             // User Data Update
@@ -337,27 +377,18 @@ class CheckController extends Controller
             $this->update_user($user_id, $request);
 
 
-            if(empty(Session::get('CouponCode'))){
-                $coupon_code = 'Not Used';
-            }else{
-                $counpon_code = Session::get('CouponCode');
-            }
-            if(empty(Session::get('CouponAmount'))){
-                $coupon_amount = '0';
-            }else{
-                $coupon_amount = Session::get('CouponAmount');
-            }
+            $coupon_code = $couponCode ?: 'Not Used';
+            $coupon_amount = $discount;
             //Placing Order
-            $trackno = rand(1111,9999);
             $order = new Order;
             $order->user_id = $user_id;
-            $order->tracking_no = 'rootcart'.$trackno;
+            $order->tracking_no = 'rootcart'.strtoupper(bin2hex(random_bytes(6)));
             $order->payment_mode = $data['payment_mode'];
             $order->payment_status = "0";
-            $order->counpon_code = $coupon_code;
-            $order->counpon_amount =  $coupon_amount;
+            $order->coupon_code = $coupon_code;
+            $order->coupon_amount = $coupon_amount;
             $order->order_status = "0";
-            $order->grand_total = $data['grand_total'];
+            $order->grand_total = $grandTotal;
             $order->notity = "0";
             $order->save();
             $trackingno = $order->tracking_no;
@@ -370,12 +401,13 @@ class CheckController extends Controller
             // Send Mail
             $this->placeorderMaillabel($request, $trackingno);
 
-            Cookie::queue(Cookie::forget('shopping_cart'));
+            if ($data['payment_mode'] === 'Cash On Delivery') Cookie::queue(Cookie::forget('shopping_cart'));
+            Session::forget(['CouponDiscount', 'CouponAmount', 'CouponCode']);
 
         }
 
         Session::put('order_id',$last_order_id);
-        Session::put('grand_total',$data['grand_total']);
+        Session::put('grand_total',$grandTotal);
         
        // echo "<pre>";print_r($data);die;
 
@@ -404,47 +436,27 @@ class CheckController extends Controller
     }
 
     protected function checkoutData($invoiceId){
-
-        $cookie_data = stripslashes(Cookie::get('shopping_cart'));
-        $cart_data = json_decode($cookie_data, true);
-        //echo "<pre>";print_r($cart_data);die;
-
-        //$Order_Item = $request->all();
-
         $data = [];
         $data['items'] = [];
-        
-        // foreach($cart_data as $cart){
-        //     $itemDetail = [
-        //         'name' =>  $cart['item_name'],
-        //         'price' =>  $cart['item_price'],
-        //         'desc'  => 'Thank you for purchasing with Root IT Support',
-        //         'qty' =>  $cart['item_quantity'],
-        //     ];
-        //     $data['items'][]=$itemDetail;
-        // }
-        
-
         $data['invoice_id'] = $invoiceId;
         $data['invoice_description'] = "Order #{$data['invoice_id']} Invoice";
         $data['return_url'] = route('paypal.success');
         $data['cancel_url'] = route('paypal.cancel');
 
-        $total = 0;
-        foreach($data['items'] as $item) {
-            $total += $item['price']*$item['qty'];
-        }
-
-        $data['total'] = $total;
-
+        $order = Order::with('orderitems.product')->where('id', Session::get('order_id'))->where('user_id', Auth::id())->firstOrFail();
+        $data['items'][] = [
+            'name' => 'Order ' . $order->tracking_no,
+            'price' => (float) $order->grand_total,
+            'desc' => 'Root IT Support order',
+            'qty' => 1,
+        ];
+        $data['total'] = (float) $order->grand_total;
         return $data;
     }
 
     public function stripe(Request $request)
     {
-        $cookie_data = stripslashes(Cookie::get('shopping_cart'));
-        $cart_data = json_decode($cookie_data, true);
-        $item_in_cart = $cart_data;
+        $item_in_cart = [];
         
         if($request->isMethod('post'))
         {
@@ -452,17 +464,28 @@ class CheckController extends Controller
             // echo "<pre>";print_r($data);die;
             // Set your secret key. Remember to switch to your live secret key in production!
             // See your keys here: https://dashboard.stripe.com/account/apikeys
-            \Stripe\Stripe::setApiKey('sk_test_51KKm4JFZMrlwEAmOFuCrXNKF4bwb94W7LwkomLugxSpFoVzIgtUt8MSKxJ5h17n6AWRPidt1q4oiJDDoSf6imUMU00UjcKlJXy');
+            $secret = config('services.stripe.secret');
+            if (!$secret) return back()->withErrors(['payment' => 'Card payments are not configured.']);
+            \Stripe\Stripe::setApiKey($secret);
 
-            $token = $_POST['stripeToken'];
-            $charge = \Stripe\charge::Create([
+            $token = $request->input('stripeToken');
+            if (!$token) return back()->withErrors(['payment' => 'Payment token is missing.']);
+            $amount = (int) round((float) Session::get('grand_total', 0) * 100);
+            if ($amount < 1) return back()->withErrors(['payment' => 'Order amount is invalid.']);
+            $order = Order::where('id', Session::get('order_id'))->where('user_id', Auth::id())->first();
+            if (!$order || $order->payment_status === '4') return redirect('/thank-you');
+            $charge = \Stripe\Charge::create([
                 
-              'amount' => $request->input('total_amount')*100,
+              'amount' => $amount,
               'currency' => 'usd',
               'description' => $request->input('name'), 
               'source' => $token,
             ]);
         //dd($charge);
+            $order->payment_status = '4';
+            $order->payment_id = $charge->id;
+            $order->save();
+            Cookie::queue(Cookie::forget('shopping_cart'));
             return redirect()->back()->with('status','Your Payment Successfully Done!');
         }
         return view('frontEnd.checkout.stripe');
@@ -473,21 +496,26 @@ class CheckController extends Controller
         $provider = new ExpressCheckout;
 
         $token = $request->get('token');
-        $prayerId = $request->get('prayerID');
-        
-        $invoiceId = $response['INVNUM']??uniqid();
-            
-        $data = $this->checkoutData($invoiceId);
+        $payerId = $request->get('PayerID');
+        if (!$token || !$payerId) return redirect()->route('paypal.cancel');
 
-        $response = $provider->getExpressCheckoutDetails($token);
-
-        if(in_array(strtoupper($response['ACK']),['SUCCESS','SUCCESSWITHWARNING'])){
-            
-            //Perform transaction on Paypal
-            $response = $provider->doExpressCheckoutPayment($data, $token, $prayerId);
-            // $status = $payment_status['PAYMENTINFO_0_PAYMENTSTATUS'];
+        $order = Order::where('id', Session::get('order_id'))->where('user_id', Auth::id())->firstOrFail();
+        $provider = new ExpressCheckout;
+        $details = $provider->getExpressCheckoutDetails($token);
+        if (!in_array(strtoupper($details['ACK'] ?? ''), ['SUCCESS', 'SUCCESSWITHWARNING'])) {
+            return redirect()->route('paypal.cancel');
         }
-        return "Payment successfull";
+
+        $payment = $provider->doExpressCheckoutPayment($this->checkoutData($order->tracking_no), $token, $payerId);
+        if (in_array(strtoupper($payment['ACK'] ?? ''), ['SUCCESS', 'SUCCESSWITHWARNING'])) {
+            $order->payment_status = '2';
+            $order->payment_id = $token;
+            $order->save();
+            Cookie::queue(Cookie::forget('shopping_cart'));
+            return redirect('/thank-you')->with('status', 'Payment completed successfully.');
+        }
+
+        return redirect()->route('paypal.cancel');
     }
     
     public function checkoutCancel(){

@@ -353,7 +353,7 @@
 
             $.ajax({
                 url: '/clear-cart',
-                type: 'GET',
+                type: 'POST',
                 success: function (response) {
                     window.location.reload();
                     alertify.set('notifier','position','top-right');
