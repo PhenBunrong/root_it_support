@@ -21,12 +21,8 @@ class SubscriberMiddleware
 
         if(Auth::check() && Auth::user()->isban)
         {
-            $banned = Auth::user()->isban == "1";
             Auth::logout();
-
-            if ($banned ==1){
-                $message = 'Your account has been Banned. Please contact administrator.';
-            }
+            $message = 'Your account has been Banned. Please contact administrator.';
             return redirect()->route('login')
                 ->with('status',$message)
                 ->withErrors(['email' => 'Your account has been Banned. Please contact administrator.']);

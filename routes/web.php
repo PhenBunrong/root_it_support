@@ -31,7 +31,7 @@ Route::post('add-to-cart','CartController@addtocart');
 Route::get('/load-cart-data','CartController@cartloadbyajax');
 Route::post('update-to-cart','CartController@updatetocart');
 Route::delete('delete-from-cart','CartController@deletefromcart');
-Route::get('clear-cart','CartController@clearcart');
+Route::post('clear-cart','CartController@clearcart');
 
 Route::get('/showBrand/{id}','FrontEndController@showBrand');
 Route::get('/showCategory/{id}','FrontEndController@showCategory');
@@ -236,6 +236,3 @@ Route::group(['middleware' => ['auth','isVendor']], function () {
         return view('vendor.dashboard');
     });
 });
-Auth::routes();
-
-Route::get('/home', 'HomeController@index')->name('home');

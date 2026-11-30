@@ -78,6 +78,12 @@
                                         @enderror
                                     </div>
                                 </div>
+                                    <div class="form-group">
+                                        <label class="col-sm-3 control-label" for="newPassword_confirmation">Confirm New Password</label>
+                                        <div class="col-sm-9">
+                                            <input type="password" name="newPassword_confirmation" id="newPassword_confirmation" placeholder="Confirm New Password" class="form-control">
+                                        </div>
+                                    </div>
                             </fieldset>
                         
                         <div class="buttons clearfix">

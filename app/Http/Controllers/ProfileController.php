@@ -10,21 +10,19 @@ use Illuminate\Support\Facades\Hash;
 class ProfileController extends Controller
 {
     public function index() {
-        $user_id = Auth::user()->id;
-        $profile = DB::table('users')->limit(1)->get();
+        $profile = collect([Auth::user()]);
 
         return view('frontEnd.profile.index', compact('profile'));
     }
 
     public function updateAccount(Request $request) {
-        $this -> validate($request, [
-            'name' => 'required',
-            'lname' => 'required',
-            'phone' => 'required',
-            'email' => 'required',
+        $this->validate($request, [
+            'name' => 'required|string|max:255',
+            'lname' => 'required|string|max:255',
+            'phone' => 'required|string|max:32',
+            'email' => 'required|email|max:255|unique:users,email,' . Auth::id(),
         ]);
-        $user_id = Auth::user()->id;
-        DB::table('users')->where('id',$user_id)->update($request->except('_token'));
+        Auth::user()->fill($request->only(['name', 'lname', 'phone', 'email']))->save();
         return back()->with('msg', 'Your address has been update');
     }
 
@@ -39,8 +37,7 @@ class ProfileController extends Controller
     }
 
     public function address() {
-         $user_id = Auth::user()->id;
-         $address = DB::table('users')->limit(1)->get();
+         $address = collect([Auth::user()]);
 
          return view('frontEnd.profile.address', compact('address'));   
     }
@@ -48,17 +45,17 @@ class ProfileController extends Controller
 
     public function updateAddress(Request $request) {
         $this->validate($request, [
-            'name' => 'required',
-            'lname' => 'required',
-            'phone' => 'required',
-            'address1' => 'required',
-            'address2' => 'required',
-            'city' => 'required',
-            'state' => 'required',
-            'country' => 'required',
+            'name' => 'required|string|max:255',
+            'lname' => 'required|string|max:255',
+            'phone' => 'required|string|max:32',
+            'address1' => 'required|string|max:255',
+            'address2' => 'nullable|string|max:255',
+            'city' => 'required|string|max:255',
+            'state' => 'required|string|max:255',
+            'country' => 'required|string|max:255',
+            'pincode' => 'nullable|string|max:32',
         ]);
-        $user_id = Auth::user()->id;
-        DB::table('users')->where('id',$user_id)->update($request->except('_token'));
+        Auth::user()->fill($request->only(['name', 'lname', 'phone', 'address1', 'address2', 'city', 'state', 'country', 'pincode']))->save();
         return back()->with('msg', 'Your address has been update');
     }
 
@@ -67,8 +64,12 @@ class ProfileController extends Controller
     }
 
     public function updatePassword(Request $request) {
-        $oldPassword = $request->oldPassword;
-        $newPassword = $request->newPassword;
+        $this->validate($request, [
+            'oldPassword' => 'required|string',
+            'newPassword' => 'required|string|min:8|confirmed',
+        ]);
+        $oldPassword = $request->input('oldPassword');
+        $newPassword = $request->input('newPassword');
 
         if(!Hash::check($oldPassword, Auth::user()->password)) {
             return back()->with('msg', 'The specified password does not match to database password');

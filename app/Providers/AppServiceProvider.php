@@ -27,16 +27,18 @@ class AppServiceProvider extends ServiceProvider
     {
         Schema::defaultStringLength(191);
 
-        $setting = Setting::all('key', 'value')
-            ->keyBy('key')
-            ->transform(function ($setting){
-                return $setting->value;
-            })
-            ->toArray();
-        config([
-            'settings' => $setting
-        ]);
+        // Composer and Artisan commands boot the app before migrations may have
+        // created this table. Keep the configured app name as the fallback.
+        $settings = [];
+        if (!$this->app->runningInConsole() && Schema::hasTable('settings')) {
+            $settings = Setting::query()->get(['key', 'value'])
+                ->pluck('value', 'key')
+                ->toArray();
+        }
 
-        config(['app.name' => config('settings.app_name')]);
+        config(['settings' => $settings]);
+        if (!empty($settings['app_name'])) {
+            config(['app.name' => $settings['app_name']]);
+        }
     }
 }
